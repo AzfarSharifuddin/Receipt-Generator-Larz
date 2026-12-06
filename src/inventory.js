@@ -19,7 +19,7 @@
 })(typeof window!=='undefined'?window:globalThis);
 
 if(typeof document!=='undefined'){
- const inventoryState={tab:'products',selected:null,page:1,productPage:1,direction:'all'};
+ const inventoryState={tab:'products',selected:null,page:1,productPage:1,direction:'all'};let productTotal=0,productLoad=0,productSearchTimer=null;
  let movementState={key:'',rows:[],total:0,limit:20,loading:false,error:''},movementRequest=0;
  const stockDialog=$('#stock-dialog'),deleteDialog=$('#delete-product-dialog');
  let adjustingProduct=null,stockPending=null,stockBusy=false,deletingProduct=null,deleteBusy=false;
@@ -31,12 +31,13 @@ if(typeof document!=='undefined'){
  function dayLabel(value){const date=new Date(value),todayDate=new Date(),yesterday=new Date();yesterday.setDate(todayDate.getDate()-1);const label=localDay(date)===localDay(todayDate)?'Today':localDay(date)===localDay(yesterday)?'Yesterday':'';return `${label?label+' · ':''}${date.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}`}
  function time(value){return new Date(value).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})}
  function delta(row){return `<span class="stock-delta ${row.delta>0?'stock-added':'stock-removed'}"><span aria-hidden="true">${row.delta>0?'↙':'↗'}</span> ${row.delta>0?'+':''}${quantity(row.delta)} <small>pcs</small></span>`}
- function filteredProducts(){return InventoryUI.filter(cloud.products,$('#product-search').value,$('#product-filter').value)}
+ function filteredProducts(){return cloud.products}
+ async function loadProducts(){const request=++productLoad,params=new URLSearchParams({page:String(inventoryState.productPage),q:$('#product-search').value.trim(),filter:$('#product-filter').value});$('#inventory-list').setAttribute('aria-busy','true');try{const result=await api('products?'+params);if(request!==productLoad)return;cloud.products=result.products;productTotal=result.total;inventoryState.productPage=result.page;renderProductList()}catch(error){$('#inventory-list').innerHTML=`<div class="stock-empty">Could not load products. <button type="button" class="secondary" data-retry-products>Retry</button></div>`}finally{if(request===productLoad)$('#inventory-list').removeAttribute('aria-busy')}}
  function historyKey(){const params=new URLSearchParams({direction:inventoryState.tab==='products'?'all':inventoryState.direction,page:String(inventoryState.page)});if(inventoryState.tab==='products'&&inventoryState.selected)params.set('product',inventoryState.selected);return params.toString()}
  function renderProductList(){
-  const all=filteredProducts(),limit=30,pages=Math.max(1,Math.ceil(all.length/limit));inventoryState.productPage=Math.min(inventoryState.productPage,pages);const products=all.slice((inventoryState.productPage-1)*limit,inventoryState.productPage*limit);
-  if(!all.some(p=>p.id===inventoryState.selected)){inventoryState.selected=products[0]?.id||null;if(inventoryState.tab==='products')inventoryState.page=1}
-  $('#inventory-list').innerHTML=products.map(p=>`<button type="button" class="stock-product-pick" data-select-product="${esc(p.id)}" aria-pressed="${p.id===inventoryState.selected}">${photo(p)}<span class="stock-pick-info"><strong>${esc(p.name)}</strong><small>${esc(p.sku)}</small>${badge(p)}</span><span class="stock-pick-count">${quantity(p.stock)}<small>pcs</small></span></button>`).join('')||`<div class="stock-empty">${cloud.products.length?'No products match your search.':'Add your first product to start tracking stock.'}</div>`+(all.length>limit?`<div class="stock-pagination"><span>${(inventoryState.productPage-1)*limit+1}–${Math.min(inventoryState.productPage*limit,all.length)} of ${all.length} products</span><div><button type="button" class="secondary" data-product-page="${inventoryState.productPage-1}" ${inventoryState.productPage<=1?'disabled':''}>Previous</button><button type="button" class="secondary" data-product-page="${inventoryState.productPage+1}" ${inventoryState.productPage>=pages?'disabled':''}>Next</button></div></div>`:'');
+  const all=filteredProducts(),limit=30,pages=Math.max(1,Math.ceil(productTotal/limit));
+  if(!all.some(p=>p.id===inventoryState.selected)){inventoryState.selected=all[0]?.id||null;if(inventoryState.tab==='products')inventoryState.page=1}
+  $('#inventory-list').innerHTML=all.map(p=>`<button type="button" class="stock-product-pick" data-select-product="${esc(p.id)}" aria-pressed="${p.id===inventoryState.selected}">${photo(p)}<span class="stock-pick-info"><strong>${esc(p.name)}</strong><small>${esc(p.sku)}</small>${badge(p)}</span><span class="stock-pick-count">${quantity(p.stock)}<small>pcs</small></span></button>`).join('')||`<div class="stock-empty">${productTotal?'No products match your search.':'Add your first product to start tracking stock.'}</div>`+(productTotal>limit?`<div class="stock-pagination"><span>${(inventoryState.productPage-1)*limit+1}–${Math.min(inventoryState.productPage*limit,productTotal)} of ${productTotal} products</span><div><button type="button" class="secondary" data-product-page="${inventoryState.productPage-1}" ${inventoryState.productPage<=1?'disabled':''}>Previous</button><button type="button" class="secondary" data-product-page="${inventoryState.productPage+1}" ${inventoryState.productPage>=pages?'disabled':''}>Next</button></div></div>`:'');
   renderProductDetail();
  }
  function renderProductDetail(){
@@ -61,9 +62,9 @@ if(typeof document!=='undefined'){
   catch(error){if(request!==movementRequest||key!==historyKey())return;movementState.loading=false;movementState.error=error.message||'Could not load stock history.';renderMovementHistory()}
  }
  function inventoryView(){
-  const products=cloud.products;
-  $('#inventory-summary').innerHTML=`<span><strong>${quantity(products.length)}</strong> Products</span><span><strong>${quantity(products.filter(p=>p.active&&p.stock>0&&p.stock<=p.low_stock).length)}</strong> Low stock</span><span><strong>${quantity(products.filter(p=>p.active&&p.stock===0).length)}</strong> Out of stock</span>`;
-  movementState.key='';renderProductList();
+  const counts=cloud.productCounts||{total:productTotal,low_stock:0,out_of_stock:0};
+  $('#inventory-summary').innerHTML=`<span><strong>${quantity(counts.total)}</strong> Products</span><span><strong>${quantity(counts.low_stock)}</strong> Low stock</span><span><strong>${quantity(counts.out_of_stock)}</strong> Out of stock</span>`;
+  movementState.key='';if(!$('#inventory').hidden)loadProducts();
  }
  // Cloud refreshes call this entry point after replacing the product snapshot.
  window.inventoryView=inventoryView;
@@ -79,14 +80,15 @@ if(typeof document!=='undefined'){
   $('#inventory-'+tab+'-tab').onkeydown=e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;e.preventDefault();const next=e.key==='Home'?'products':e.key==='End'?'movements':tab==='products'?'movements':'products';switchInventoryTab(next);$('#inventory-'+next+'-tab').focus()};
  }
  $('#inventory-movements-tab').tabIndex=-1;
- $('#product-search').oninput=()=>{inventoryState.productPage=1;renderProductList()};$('#product-filter').onchange=()=>{inventoryState.productPage=1;renderProductList()};
+ $('#product-search').oninput=()=>{inventoryState.productPage=1;clearTimeout(productSearchTimer);productSearchTimer=setTimeout(loadProducts,250)};$('#product-filter').onchange=()=>{inventoryState.productPage=1;loadProducts()};
  $('#movement-direction').onchange=e=>{inventoryState.direction=e.target.value;inventoryState.page=1;loadMovementHistory()};
  $('#refresh-stock').onclick=async()=>{const b=$('#refresh-stock');b.disabled=true;try{await refreshCloud({force:true});$('#inventory-message').textContent='Inventory refreshed.'}catch(error){$('#inventory-message').textContent=error.message}finally{b.disabled=false}};
  $('#add-product').onclick=()=>editProduct();
  $('#inventory').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
   if(b.dataset.selectProduct){inventoryState.selected=b.dataset.selectProduct;inventoryState.page=1;renderProductList();$('#inventory-list').querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});scrollInventoryDetail();return}
-  if(b.dataset.productPage){inventoryState.productPage=Number(b.dataset.productPage);renderProductList();return}
+  if(b.dataset.productPage){inventoryState.productPage=Number(b.dataset.productPage);loadProducts();return}
+  if(b.hasAttribute('data-retry-products')){loadProducts();return}
   if(b.dataset.movementPage){inventoryState.page=Number(b.dataset.movementPage);loadMovementHistory();return}
   if(b.hasAttribute('data-retry-movements')){loadMovementHistory(true);return}
   const id=b.dataset.editProduct||b.dataset.stock||b.dataset.deleteProduct,p=cloud.products.find(p=>p.id===id);if(!p)return;
