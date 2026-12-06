@@ -1,15 +1,15 @@
 'use strict';
 const revenuePaymentRequests=new Map();
-let revenuePaymentBusy=false,revenuePaymentInvoice=null,revenuePaymentTrigger=null;
+let revenuePaymentBusy=false,revenuePaymentInvoice=null,revenuePaymentTrigger=null,revenuePaymentExpectedBalance=0;
 const revenuePaymentDialog=document.createElement('dialog');revenuePaymentDialog.id='revenue-payment-dialog';revenuePaymentDialog.className='revenue-payment-dialog';revenuePaymentDialog.setAttribute('aria-labelledby','revenue-payment-title');
 revenuePaymentDialog.innerHTML='<h2 id="revenue-payment-title">Mark invoice as paid?</h2><p id="revenue-payment-name"></p><p id="revenue-payment-number"></p><div class="revenue-payment-balance"><span>Remaining balance</span><strong id="revenue-payment-amount"></strong></div><p id="revenue-payment-error" role="alert" hidden></p><div class="revenue-payment-actions"><button type="button" class="secondary" id="revenue-payment-close">Cancel</button><button type="button" class="primary" id="revenue-payment-confirm">Mark as paid</button></div>';
 document.body.append(revenuePaymentDialog);
-function openRevenuePayment(id){
+async function openRevenuePayment(id){
  if(revenuePaymentBusy||revenuePaymentDialog.open)return;
  if(typeof activeDocumentSave!=='undefined'&&activeDocumentSave)return toast('A document is being saved. Please wait.');
- const invoice=cloud.documents.find(d=>d.id===id&&d.type==='invoice'&&d.status==='confirmed');
- if(!invoice)return toast('Refresh Revenue to see the latest invoice.');
- const balance=InvoiceCore.invoicePayments(invoice,cloud.documents,cloud.payments||[]).balance;
+ const row=revenueLists.outstanding.rows.find(item=>item.document.id===id);if(!row)return toast('Refresh Revenue to see the latest invoice.');
+ let invoice;try{invoice=await fetchDocument(id)}catch(error){return toast(error.message)}
+ const balance=row.balance;revenuePaymentExpectedBalance=balance;
  if(!balance){renderRevenue();return toast('This invoice is already paid.')}
  revenuePaymentInvoice=structuredClone(invoice);revenuePaymentTrigger=document.activeElement;
  $('#revenue-payment-name').textContent=invoice.customer;$('#revenue-payment-number').textContent=invoice.number;
@@ -20,7 +20,7 @@ function openRevenuePayment(id){
 async function confirmRevenuePayment(){
  if(revenuePaymentBusy||!revenuePaymentInvoice)return;
  const invoice=revenuePaymentInvoice;
- const payload=revenuePaymentRequests.get(invoice.id)||{id:invoice.id,revision:invoice.revision,expectedBalance:InvoiceCore.invoicePayments(invoice,cloud.documents,cloud.payments||[]).balance,operationId:crypto.randomUUID()};
+ const payload=revenuePaymentRequests.get(invoice.id)||{id:invoice.id,revision:invoice.revision,expectedBalance:revenuePaymentExpectedBalance,operationId:crypto.randomUUID()};
  revenuePaymentRequests.set(invoice.id,payload);revenuePaymentBusy=true;
  $('#revenue-payment-confirm').disabled=$('#revenue-payment-close').disabled=true;$('#revenue-payment-confirm').textContent='Saving…';$('#revenue-payment-error').hidden=true;
  try{
@@ -31,7 +31,7 @@ async function confirmRevenuePayment(){
   cloud.payments=[...(cloud.payments||[]).filter(p=>p.invoice_id!==invoice.id),...result.payments];
   if(wasUnedited)doc=structuredClone(result.document);
   revenuePaymentRequests.delete(invoice.id);persist();render();renderRevenue();revenuePaymentDialog.close();
-  const remaining=InvoiceCore.invoicePayments(result.document,cloud.documents,cloud.payments).balance;
+  const remaining=InvoiceCore.invoicePayments(result.document,result.receipts,result.payments).balance;
   toast(remaining?'Payment saved. Current balance: '+revenueMoney(remaining,result.document.currency):result.alreadyPaid?'This invoice is already paid.':'Invoice marked as paid.');
   try{await loadRevenue(true)}catch{$('#revenue-message').textContent='Payment saved. Refresh to update the rest of the workspace.'}
  }catch(error){

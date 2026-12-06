@@ -27,7 +27,7 @@
  root.RevenueData={report,calendarDate};if(typeof module!=='undefined'&&module.exports)module.exports=root.RevenueData;
 })(typeof window!=='undefined'?window:globalThis);
 
-let revenueTab='overview',revenueReport=null,revenuePages={payments:1,outstanding:1},revenueLoading=false;
+let revenueTab='overview',revenueReport=null,revenuePages={payments:1,outstanding:1},revenueLists={payments:{rows:[],total:0,page:1,limit:20},outstanding:{rows:[],total:0,page:1,limit:20}},revenueLoading=false;
 function revenueMoney(cents,currency){return `${currency==='MYR'?'RM':'US$'} ${(cents/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})}`}
 function revenueDateDefaults(){
  const end=new Date(),start=new Date(end.getFullYear(),end.getMonth()-5,1),iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -41,13 +41,12 @@ function setRevenueTab(tab,focus=false){
  if(tab==='overview'&&revenueReport)renderRevenueOverview();
 }
 function renderRevenue(){
- const from=$('#revenue-from').value,to=$('#revenue-to').value,currency=$('#revenue-currency').value;
  $('#revenue-data').hidden=true;$('#revenue-error').hidden=true;
- try{revenueReport=RevenueData.report(cloud.documents,from,to,currency,cloud.payments||[])}catch(error){revenueReport=null;$('#revenue-error').textContent=error.message;$('#revenue-error').hidden=false;return}
- if(!cloudReady){revenueReport=null;return}
+ if(!revenueReport)return;
+ const currency=$('#revenue-currency').value;
  $('#revenue-data').hidden=false;
  $('#revenue-summary').innerHTML=[['Sales',revenueReport.salesTotal,`${revenueReport.saleCount} confirmed ${revenueReport.saleCount===1?'sale':'sales'}`],['Collected',revenueReport.collected,'Payments recorded in period'],['Outstanding',revenueReport.outstandingTotal,'Balance on invoices issued in period']].map(([label,value,note])=>`<article class="revenue-metric"><span>${label}</span><strong>${revenueMoney(value,currency)}</strong><small>${note}</small></article>`).join('');
- $('#revenue-payments-count').textContent=revenueReport.collections.length;$('#revenue-outstanding-count').textContent=revenueReport.outstanding.length;
+ $('#revenue-payments-count').textContent=revenueReport.paymentCount;$('#revenue-outstanding-count').textContent=revenueReport.outstandingCount;
  renderRevenueList('payments');renderRevenueList('outstanding');setRevenueTab(revenueTab);
 }
 function renderRevenueOverview(){
@@ -67,16 +66,15 @@ function renderRevenueChart(months,currency){
  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Monthly sales and collected payments in ${currency==='MYR'?'Malaysian ringgit':'US dollars'}. Exact values are available in Monthly totals."><title>Monthly trend</title>${grid}${bars}</svg>`;
 }
 function renderRevenueList(kind){
- const payment=kind==='payments',rows=payment?revenueReport.collections:revenueReport.outstanding,currency=$('#revenue-currency').value,limit=20;
- revenuePages[kind]=Math.min(revenuePages[kind],Math.max(1,Math.ceil(rows.length/limit)));const page=revenuePages[kind],start=(page-1)*limit;
- $('#revenue-'+kind+'-empty').hidden=!!rows.length;$('#revenue-'+kind+'-table').hidden=!rows.length;
- $('#revenue-'+kind+'-rows').innerHTML=rows.slice(start,start+limit).map(row=>{const d=row.document,date=payment?row.date:d.date;return `<tr><td class="revenue-document"><strong>${esc(d.customer)}</strong><span>${esc(d.number)}</span></td><td data-label="${payment?'Payment date':'Issue date'}"><time datetime="${esc(date)}">${esc(savedDocumentDate(date))}</time></td><td data-label="${payment?'Method':'Due date'}">${payment?esc(row.method||d.method||'—'):d.due?esc(savedDocumentDate(d.due)):'—'}</td><td class="revenue-amount" data-label="${payment?'Received':'Balance'}">${revenueMoney(payment?row.amount:row.balance,currency)}</td><td class="revenue-row-action"><div class="revenue-row-buttons"><button type="button" class="secondary" data-revenue-open="${esc(d.id)}">Open<span class="sr-only"> ${esc(d.number)}</span></button>${payment?'':`<button type="button" class="primary revenue-paid-button" data-revenue-paid="${esc(d.id)}">Mark as paid<span class="sr-only"> ${esc(d.number)}</span></button>`}</div></td></tr>`}).join('');
- $('#revenue-'+kind+'-pagination').hidden=rows.length<=limit;$('#revenue-'+kind+'-page').textContent=`${start+1}–${Math.min(start+limit,rows.length)} of ${rows.length}`;
- $('#revenue-'+kind+'-prev').disabled=page<=1;$('#revenue-'+kind+'-next').disabled=page*limit>=rows.length;
+ const payment=kind==='payments',data=revenueLists[kind],rows=data.rows,currency=$('#revenue-currency').value;
+ $('#revenue-'+kind+'-empty').hidden=!!data.total;$('#revenue-'+kind+'-table').hidden=!data.total;
+ $('#revenue-'+kind+'-rows').innerHTML=rows.map(row=>{const d=row.document,date=payment?row.date:d.date;return `<tr><td class="revenue-document"><strong>${esc(d.customer)}</strong><span>${esc(d.number)}</span></td><td data-label="${payment?'Payment date':'Issue date'}"><time datetime="${esc(date)}">${esc(savedDocumentDate(date))}</time></td><td data-label="${payment?'Method':'Due date'}">${payment?esc(row.method||'—'):d.due?esc(savedDocumentDate(d.due)):'—'}</td><td class="revenue-amount" data-label="${payment?'Received':'Balance'}">${revenueMoney(payment?row.amount:row.balance,currency)}</td><td class="revenue-row-action"><div class="revenue-row-buttons"><button type="button" class="secondary" data-revenue-open="${esc(d.id)}">Open<span class="sr-only"> ${esc(d.number)}</span></button>${payment?'':`<button type="button" class="primary revenue-paid-button" data-revenue-paid="${esc(d.id)}">Mark as paid<span class="sr-only"> ${esc(d.number)}</span></button>`}</div></td></tr>`}).join('');
+ $('#revenue-'+kind+'-pagination').hidden=data.total<=data.limit;$('#revenue-'+kind+'-page').textContent=data.total?`${(data.page-1)*data.limit+1}–${Math.min(data.page*data.limit,data.total)} of ${data.total}`:'0 of 0';
+ $('#revenue-'+kind+'-prev').disabled=data.page<=1;$('#revenue-'+kind+'-next').disabled=data.page*data.limit>=data.total;
 }
 async function loadRevenue(force=false){
  if(revenueLoading)return;revenueLoading=true;$('#refresh-revenue').disabled=true;$('#revenue-message').textContent='Loading revenue…';
- try{await refreshCloud();const params=new URLSearchParams({from:$('#revenue-from').value,to:$('#revenue-to').value,currency:$('#revenue-currency').value});const result=await api('revenue?'+params);cloud.documents=result.documents;cloud.payments=result.payments;renderRevenue();$('#revenue-message').textContent=''}catch(error){$('#revenue-message').textContent='Could not load revenue for this range. Try Refresh.'}finally{revenueLoading=false;$('#refresh-revenue').disabled=false}
+ try{await refreshCloud();const params=new URLSearchParams({from:$('#revenue-from').value,to:$('#revenue-to').value,currency:$('#revenue-currency').value});const [summary,...lists]=await Promise.all(['overview','payments','outstanding'].map(view=>api('revenue?'+new URLSearchParams({...Object.fromEntries(params),view,page:'1'}))));revenueReport={...summary.summary,paymentCount:lists[0].total,outstandingCount:lists[1].total};revenueLists={payments:lists[0],outstanding:lists[1]};revenuePages={payments:1,outstanding:1};renderRevenue();$('#revenue-message').textContent=''}catch(error){$('#revenue-message').textContent='Could not load revenue for this range. Try Refresh.'}finally{revenueLoading=false;$('#refresh-revenue').disabled=false}
 }
 async function openRevenueDocument(id){
  let original=cloud.documents.find(d=>d.id===id);if(!original)return toast('This document is no longer available. Refresh revenue.');try{original=await fetchDocument(id)}catch(error){return toast(error.message)}
@@ -89,7 +87,7 @@ if(typeof document!=='undefined'){
  $('#revenue-period').onchange=()=>{const months=Number($('#revenue-period').value);if(!months)return;const end=new Date(),start=new Date(end.getFullYear(),end.getMonth()-months+1,1),iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;$('#revenue-from').value=iso(start);$('#revenue-to').value=iso(end);revenuePages={payments:1,outstanding:1};loadRevenue()};
  $('#refresh-revenue').onclick=()=>loadRevenue(true);
  document.querySelectorAll('[data-revenue-tab]').forEach(button=>{button.onclick=()=>setRevenueTab(button.dataset.revenueTab);button.onkeydown=event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const tabs=['overview','payments','outstanding'],index=tabs.indexOf(revenueTab),next=event.key==='Home'?'overview':event.key==='End'?'outstanding':tabs[(index+(event.key==='ArrowRight'?1:2))%3];setRevenueTab(next,true)}});
- for(const kind of ['payments','outstanding'])for(const direction of ['prev','next'])$('#revenue-'+kind+'-'+direction).onclick=()=>{revenuePages[kind]+=direction==='next'?1:-1;renderRevenueList(kind);$('#revenue-tab-'+kind).focus()};
+ for(const kind of ['payments','outstanding'])for(const direction of ['prev','next'])$('#revenue-'+kind+'-'+direction).onclick=async()=>{revenuePages[kind]+=direction==='next'?1:-1;const params=new URLSearchParams({from:$('#revenue-from').value,to:$('#revenue-to').value,currency:$('#revenue-currency').value,view:kind,page:String(revenuePages[kind])});try{revenueLists[kind]=await api('revenue?'+params);renderRevenueList(kind)}catch(error){$('#revenue-message').textContent=error.message}$('#revenue-tab-'+kind).focus()};
  $('#revenue').addEventListener('click',event=>{const paid=event.target.closest('[data-revenue-paid]');if(paid){openRevenuePayment(paid.dataset.revenuePaid);return}const button=event.target.closest('[data-revenue-open]');if(button)openRevenueDocument(button.dataset.revenueOpen)});
  if(typeof ResizeObserver!=='undefined'){let width=0;new ResizeObserver(entries=>{const next=Math.floor(entries[0].contentRect.width);if(next>0&&next!==width){width=next;if(revenueTab==='overview'&&revenueReport&&!$('#revenue').hidden)renderRevenueOverview()}}).observe($('#revenue-chart'))}
 }
