@@ -6,6 +6,7 @@ const publicFiles={'/manifest.webmanifest':'assets/manifest.webmanifest','/apple
 const privateFiles={'/src/revenue-payments.js':'src/revenue-payments.js','/src/mobile-tools.js':'src/mobile-tools.js','/src/mobile-tools.css':'src/mobile-tools.css','/src/mobile-app.js':'src/mobile-app.js','/src/mobile-app.css':'src/mobile-app.css','/src/navigation.js':'src/navigation.js','/src/navigation.css':'src/navigation.css','/src/editor.js':'src/editor.js','/src/editor.css':'src/editor.css','/src/revenue.css':'src/revenue.css','/src/settings.js':'src/settings.js','/src/settings.css':'src/settings.css','/src/orders.css':'src/orders.css','/src/inventory.js':'src/inventory.js','/src/inventory.css':'src/inventory.css','/src/document-save.js':'src/document-save.js','/src/orders.js':'src/orders.js','/':'index.html','/index.html':'index.html','/src/app.js':'src/app.js','/src/core.js':'src/core.js','/src/style.css':'src/style.css','/src/cloud.js':'src/cloud.js','/src/revenue.js':'src/revenue.js','/src/pdf.js':'src/pdf.js','/src/share.js':'src/share.js','/assets/vendor/jspdf.umd.min.js':'assets/vendor/jspdf.umd.min.js'};
 const csrfCookie=req=>/(?:^|;\s*)larz_csrf=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];
 function send(res,status,message,json=false){res.writeHead(status,{'Content-Type':json?'application/json':'text/plain; charset=utf-8'});res.end(json?JSON.stringify(message):message)}
+function sendProductImage(res,image,visibility){if(!image)return send(res,404,'Image not found');const match=/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(image);if(!match)return send(res,404,'Image not found');const bytes=Buffer.from(match[2],'base64');res.writeHead(200,{'Content-Type':match[1],'Content-Length':bytes.length,'Cache-Control':`${visibility}, max-age=3600`,'X-Content-Type-Options':'nosniff'});res.end(bytes)}
 function redirect(res,to){res.writeHead(303,{Location:to});res.end()}
 async function body(req,max){let bytes=0,text='';for await(const chunk of req){bytes+=Buffer.byteLength(chunk);if(bytes>max)throw Object.assign(Error('Request too large.'),{status:413});text+=chunk}return text}
 async function handler(req,res){
@@ -13,6 +14,15 @@ async function handler(req,res){
  let url;try{if(req.url.length>2048)return send(res,414,'URL too long');url=new URL(req.url,'http://localhost')}catch{return send(res,400,'Invalid URL')}
  if(url.pathname==='/order')res.setHeader('Content-Security-Policy',"default-src 'self'; img-src 'self' data:; manifest-src 'self'; style-src 'self'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
  try{
+ if(url.pathname==='/api/product-image'){
+  if(req.method!=='GET')return send(res,405,'Method not allowed');
+  if(!await auth.user(req))return send(res,401,'Session expired. Sign in again to continue.');
+  return sendProductImage(res,await inventory.productImage(url.searchParams.get('id')),'private');
+ }
+ if(url.pathname==='/api/public/product-image'){
+  if(req.method!=='GET')return send(res,405,'Method not allowed');
+  return sendProductImage(res,await orders.publicImage(url.searchParams.get('id')),'public');
+ }
  if(url.pathname==='/api/public/catalog'){
   if(req.method!=='GET')return send(res,405,{error:'Method not allowed'},true);
   const ip=process.env.VERCEL?String(req.headers['x-forwarded-for']||'').split(',')[0].trim():req.socket.remoteAddress;
@@ -35,7 +45,7 @@ async function handler(req,res){
   if(req.method!=='GET')return send(res,405,{error:'Method not allowed'},true);
   return send(res,200,await orders.list(url.searchParams),true);
  }
- if(url.pathname.startsWith('/api/')){const user=await auth.user(req);if(!user)return send(res,401,{error:'Session expired. Sign in again to continue.'},true);if(req.method==='GET'&&url.pathname==='/api/movements')return send(res,200,await inventory.movements(url.searchParams),true);if(req.method==='GET'&&url.pathname==='/api/state')return send(res,200,await inventory.state(user),true);if(req.method!=='POST')return send(res,405,{error:'Method not allowed'},true);if(!csrfCookie(req)||req.headers['x-csrf-token']!==csrfCookie(req))return send(res,403,{error:'Reload the page and try again.'},true);if((req.headers['content-type']||'').split(';')[0]!=='application/json')return send(res,415,{error:'Expected JSON'},true);let data;try{data=JSON.parse(await body(req,2000000))}catch(e){if(e.status)throw e;return send(res,400,{error:'Invalid JSON'},true)}return send(res,200,await inventory.mutate(url.pathname.slice(5),data,user),true)}
+ if(url.pathname.startsWith('/api/')){const user=await auth.user(req);if(!user)return send(res,401,{error:'Session expired. Sign in again to continue.'},true);if(req.method==='GET'&&url.pathname==='/api/movements')return send(res,200,await inventory.movements(url.searchParams),true);if(req.method==='GET'&&url.pathname==='/api/documents')return send(res,200,await inventory.documentPage(url.searchParams),true);if(req.method==='GET'&&url.pathname.startsWith('/api/documents/'))return send(res,200,await inventory.documentDetail(url.pathname.slice('/api/documents/'.length)),true);if(req.method==='GET'&&url.pathname==='/api/revenue')return send(res,200,await inventory.revenueData(url.searchParams),true);if(req.method==='GET'&&url.pathname==='/api/state')return send(res,200,await inventory.state(user),true);if(req.method!=='POST')return send(res,405,{error:'Method not allowed'},true);if(!csrfCookie(req)||req.headers['x-csrf-token']!==csrfCookie(req))return send(res,403,{error:'Reload the page and try again.'},true);if((req.headers['content-type']||'').split(';')[0]!=='application/json')return send(res,415,{error:'Expected JSON'},true);let data;try{data=JSON.parse(await body(req,2000000))}catch(e){if(e.status)throw e;return send(res,400,{error:'Invalid JSON'},true)}return send(res,200,await inventory.mutate(url.pathname.slice(5),data,user),true)}
  if(req.method==='POST'){
   if(!['/login','/logout'].includes(url.pathname))return send(res,404,'Not found');
   if((req.headers['content-type']||'').split(';')[0]!=='application/x-www-form-urlencoded')return send(res,415,'Unsupported content type');

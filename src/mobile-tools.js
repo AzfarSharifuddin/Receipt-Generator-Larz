@@ -34,7 +34,7 @@ if(typeof module==='object'&&module.exports){module.exports={mobileSavedDocument
   isBusy:()=>currentPage()==='orders'?$('#orders-list').getAttribute('aria-busy')==='true':currentPage()==='revenue'&&typeof revenueLoading!=='undefined'&&revenueLoading
  });
  scrollMemory.active=pageKey(currentPage());
- window.mobileDocumentMatches=document=>!enabled||mobileSavedDocumentMatches(document,savedFilters);
+ window.mobileDocumentMatches=document=>!enabled||mobileSavedDocumentMatches(document,savedFilters);window.mobileSavedFilterState=()=>enabled?savedFilters:{type:'all',status:'all',from:'',to:''};
  const icon='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 6h7m6 0h3M4 12h2m6 0h8M4 18h10m6 0h0"/><circle cx="14" cy="6" r="3"/><circle cx="9" cy="12" r="3"/><circle cx="17" cy="18" r="3"/></svg>';
  const buttons=new Map();
  for(const [page,label,parent] of [['history','Filter saved documents','#history .history-toolbar'],['revenue','Filter revenue','#revenue .revenue-controls'],['orders','Filter orders','#orders .orders-search-row']]){

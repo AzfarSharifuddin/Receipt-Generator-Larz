@@ -33,7 +33,7 @@ async function confirmRevenuePayment(){
   revenuePaymentRequests.delete(invoice.id);persist();render();renderRevenue();revenuePaymentDialog.close();
   const remaining=InvoiceCore.invoicePayments(result.document,cloud.documents,cloud.payments).balance;
   toast(remaining?'Payment saved. Current balance: '+revenueMoney(remaining,result.document.currency):result.alreadyPaid?'This invoice is already paid.':'Invoice marked as paid.');
-  try{await refreshCloud();renderRevenue()}catch{$('#revenue-message').textContent='Payment saved. Refresh to update the rest of the workspace.'}
+  try{await loadRevenue(true)}catch{$('#revenue-message').textContent='Payment saved. Refresh to update the rest of the workspace.'}
  }catch(error){
   if(error.status&&error.status<500)revenuePaymentRequests.delete(invoice.id);
   if(error.status===409||error.status===404){revenuePaymentDialog.close();toast(error.message);await loadRevenue()}

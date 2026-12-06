@@ -74,20 +74,20 @@ function renderRevenueList(kind){
  $('#revenue-'+kind+'-pagination').hidden=rows.length<=limit;$('#revenue-'+kind+'-page').textContent=`${start+1}–${Math.min(start+limit,rows.length)} of ${rows.length}`;
  $('#revenue-'+kind+'-prev').disabled=page<=1;$('#revenue-'+kind+'-next').disabled=page*limit>=rows.length;
 }
-async function loadRevenue(){
- if(revenueLoading)return;revenueLoading=true;$('#refresh-revenue').disabled=true;$('#revenue-message').textContent='Refreshing revenue…';renderRevenue();
- try{await refreshCloud();renderRevenue();$('#revenue-message').textContent=''}catch(error){$('#revenue-message').textContent=cloudReady?'Could not refresh. Showing previously loaded records.':'Could not load revenue. Try Refresh.'}finally{revenueLoading=false;$('#refresh-revenue').disabled=false}
+async function loadRevenue(force=false){
+ if(revenueLoading)return;revenueLoading=true;$('#refresh-revenue').disabled=true;$('#revenue-message').textContent='Loading revenue…';
+ try{await refreshCloud();const params=new URLSearchParams({from:$('#revenue-from').value,to:$('#revenue-to').value,currency:$('#revenue-currency').value});const result=await api('revenue?'+params);cloud.documents=result.documents;cloud.payments=result.payments;renderRevenue();$('#revenue-message').textContent=''}catch(error){$('#revenue-message').textContent='Could not load revenue for this range. Try Refresh.'}finally{revenueLoading=false;$('#refresh-revenue').disabled=false}
 }
-function openRevenueDocument(id){
- const original=cloud.documents.find(d=>d.id===id);if(!original)return toast('This document is no longer available. Refresh revenue.');
+async function openRevenueDocument(id){
+ let original=cloud.documents.find(d=>d.id===id);if(!original)return toast('This document is no longer available. Refresh revenue.');try{original=await fetchDocument(id)}catch(error){return toast(error.message)}
  const saved=db.documents.find(d=>d.id===doc.id);if(!InvoiceCore.sameDocumentContent(doc,saved||fresh(doc.type))&&!confirm('Replace the current unfinished changes with this saved document?'))return;
  doc=structuredClone(original);render();draft();show('editor');
 }
 if(typeof document!=='undefined'){
  revenueDateDefaults();
- for(const key of ['currency','from','to'])$('#revenue-'+key).onchange=()=>{revenuePages={payments:1,outstanding:1};if(key!=='currency')$('#revenue-period').value='custom';renderRevenue()};
- $('#revenue-period').onchange=()=>{const months=Number($('#revenue-period').value);if(!months)return;const end=new Date(),start=new Date(end.getFullYear(),end.getMonth()-months+1,1),iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;$('#revenue-from').value=iso(start);$('#revenue-to').value=iso(end);revenuePages={payments:1,outstanding:1};renderRevenue()};
- $('#refresh-revenue').onclick=loadRevenue;
+ for(const key of ['currency','from','to'])$('#revenue-'+key).onchange=()=>{revenuePages={payments:1,outstanding:1};if(key!=='currency')$('#revenue-period').value='custom';loadRevenue()};
+ $('#revenue-period').onchange=()=>{const months=Number($('#revenue-period').value);if(!months)return;const end=new Date(),start=new Date(end.getFullYear(),end.getMonth()-months+1,1),iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;$('#revenue-from').value=iso(start);$('#revenue-to').value=iso(end);revenuePages={payments:1,outstanding:1};loadRevenue()};
+ $('#refresh-revenue').onclick=()=>loadRevenue(true);
  document.querySelectorAll('[data-revenue-tab]').forEach(button=>{button.onclick=()=>setRevenueTab(button.dataset.revenueTab);button.onkeydown=event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const tabs=['overview','payments','outstanding'],index=tabs.indexOf(revenueTab),next=event.key==='Home'?'overview':event.key==='End'?'outstanding':tabs[(index+(event.key==='ArrowRight'?1:2))%3];setRevenueTab(next,true)}});
  for(const kind of ['payments','outstanding'])for(const direction of ['prev','next'])$('#revenue-'+kind+'-'+direction).onclick=()=>{revenuePages[kind]+=direction==='next'?1:-1;renderRevenueList(kind);$('#revenue-tab-'+kind).focus()};
  $('#revenue').addEventListener('click',event=>{const paid=event.target.closest('[data-revenue-paid]');if(paid){openRevenuePayment(paid.dataset.revenuePaid);return}const button=event.target.closest('[data-revenue-open]');if(button)openRevenueDocument(button.dataset.revenueOpen)});

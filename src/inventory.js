@@ -25,7 +25,7 @@ if(typeof document!=='undefined'){
  let adjustingProduct=null,stockPending=null,stockBusy=false,deletingProduct=null,deleteBusy=false;
  const quantity=n=>Number(n).toLocaleString('en-GB');
  const money=n=>Number(n).toFixed(2);
- const photo=p=>p.image?`<img class="product-thumb stock-photo" src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy">`:'<span class="stock-photo stock-photo-empty" aria-label="No product image">No image</span>';
+ const photo=p=>p.hasImage?`<img class="product-thumb stock-photo" src="/api/product-image?id=${encodeURIComponent(p.id)}&v=${encodeURIComponent(p.imageVersion||0)}" alt="${esc(p.name)}" loading="lazy" decoding="async">`:'<span class="stock-photo stock-photo-empty" aria-label="No product image">No image</span>';
  const badge=p=>`<span class="stock-badge ${!p.active?'stock-archived':p.stock<=p.low_stock?'stock-warning':''}">${InventoryUI.status(p)}</span>`;
  const localDay=value=>{const d=new Date(value);return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`};
  function dayLabel(value){const date=new Date(value),todayDate=new Date(),yesterday=new Date();yesterday.setDate(todayDate.getDate()-1);const label=localDay(date)===localDay(todayDate)?'Today':localDay(date)===localDay(yesterday)?'Yesterday':'';return `${label?label+' · ':''}${date.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'})}`}
@@ -81,7 +81,7 @@ if(typeof document!=='undefined'){
  $('#inventory-movements-tab').tabIndex=-1;
  $('#product-search').oninput=()=>renderProductList();$('#product-filter').onchange=()=>renderProductList();
  $('#movement-direction').onchange=e=>{inventoryState.direction=e.target.value;inventoryState.page=1;loadMovementHistory()};
- $('#refresh-stock').onclick=async()=>{const b=$('#refresh-stock');b.disabled=true;try{await refreshCloud();$('#inventory-message').textContent='Inventory refreshed.'}catch(error){$('#inventory-message').textContent=error.message}finally{b.disabled=false}};
+ $('#refresh-stock').onclick=async()=>{const b=$('#refresh-stock');b.disabled=true;try{await refreshCloud({force:true});$('#inventory-message').textContent='Inventory refreshed.'}catch(error){$('#inventory-message').textContent=error.message}finally{b.disabled=false}};
  $('#add-product').onclick=()=>editProduct();
  $('#inventory').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b)return;
