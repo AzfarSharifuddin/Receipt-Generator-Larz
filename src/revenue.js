@@ -77,7 +77,7 @@ async function loadRevenue(force=false){
  try{await refreshCloud();const params=new URLSearchParams({from:$('#revenue-from').value,to:$('#revenue-to').value,currency:$('#revenue-currency').value});const [summary,...lists]=await Promise.all(['overview','payments','outstanding'].map(view=>api('revenue?'+new URLSearchParams({...Object.fromEntries(params),view,page:'1'}))));revenueReport={...summary.summary,paymentCount:lists[0].total,outstandingCount:lists[1].total};revenueLists={payments:lists[0],outstanding:lists[1]};revenuePages={payments:1,outstanding:1};renderRevenue();$('#revenue-message').textContent=''}catch(error){$('#revenue-message').textContent='Could not load revenue for this range. Try Refresh.'}finally{revenueLoading=false;$('#refresh-revenue').disabled=false}
 }
 async function openRevenueDocument(id){
- let original=cloud.documents.find(d=>d.id===id);if(!original)return toast('This document is no longer available. Refresh revenue.');try{original=await fetchDocument(id)}catch(error){return toast(error.message)}
+ let original;try{original=await fetchDocument(id)}catch(error){return toast(error.message)}
  const saved=db.documents.find(d=>d.id===doc.id);if(!InvoiceCore.sameDocumentContent(doc,saved||fresh(doc.type))&&!confirm('Replace the current unfinished changes with this saved document?'))return;
  doc=structuredClone(original);render();draft();show('editor');
 }

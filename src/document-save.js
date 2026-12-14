@@ -31,7 +31,7 @@ function reviewDocumentConflict(latest,localDraft){
 
 function cacheSavedDocument(saved){
  const update=rows=>{const index=rows.findIndex(item=>item.id===saved.id);if(index<0)rows.push(structuredClone(saved));else if((rows[index].revision||0)<=saved.revision)rows[index]=structuredClone(saved)};
- update(db.documents);update(cloud.documents);
+ update(db.documents);if(!Array.isArray(cloud.documents))cloud.documents=[];update(cloud.documents);
 }
 
 async function submitDocumentSave(action,submitted){
